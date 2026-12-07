@@ -389,8 +389,10 @@ Windows compiler runtimes are linked statically.
 The script creates six ZIP files named
 `FolderChecksum-{mac,linux,windows}-{amd64,arm64}.zip`. Each contains one
 binary at its root: `FolderChecksum` on macOS/Linux or `FolderChecksum.exe`
-on Windows. Existing release ZIPs are replaced after all six builds and ZIP
-operations succeed. Temporary build files are removed when the script exits.
+on Windows, along with `LICENSE` and `THIRD_PARTY_NOTICES.txt`. Both notice
+files must be present and nonempty before building. Existing release ZIPs
+are replaced after all six builds and ZIP operations succeed. Temporary
+build files are removed when the script exits.
 
 ## Run all unit tests
 
@@ -398,3 +400,10 @@ operations succeed. Temporary build files are removed when the script exits.
 cd /path/to/FolderChecksum
 go test .
 ```
+
+# License
+
+FolderChecksum is licensed under the [MIT License](LICENSE).
+Third-party components retain their own licenses; see
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) for their notices.
+Review and update those notices when changing dependencies or release toolchains.

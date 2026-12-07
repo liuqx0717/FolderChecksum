@@ -9,9 +9,10 @@ Build amd64 and arm64 releases for macOS, Linux, and Windows on an Apple
 Silicon Mac using Go 1.20. Prepare TOOLCHAIN_DIR with
 fetch-mac-arm64-toolchains.sh first.
 
-OUTPUT_DIR defaults to dist/ beside this script. Each ZIP contains one binary:
-FolderChecksum on macOS/Linux, or FolderChecksum.exe on Windows. Existing
-release ZIPs are replaced only after all six builds and ZIP operations succeed.
+OUTPUT_DIR defaults to dist/ beside this script. Each ZIP contains the binary
+(FolderChecksum on macOS/Linux, or FolderChecksum.exe on Windows), LICENSE,
+and THIRD_PARTY_NOTICES.txt. Existing release ZIPs are replaced only after
+all six builds and ZIP operations succeed.
 
 Requires Go 1.20.x on PATH, Xcode Command Line Tools, zip, and the prepared
 cross-compilers under TOOLCHAIN_DIR. Compiler paths are fixed by this script.
@@ -37,6 +38,9 @@ fi
     fail 'This script requires an Apple Silicon Mac.'
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+for notice_file in LICENSE THIRD_PARTY_NOTICES.txt; do
+    [[ -s "$script_dir/$notice_file" ]] || fail "Missing or empty release notice: $notice_file"
+done
 toolchain_dir=$(cd -- "$1" && pwd -P)
 output_dir=${2:-"$script_dir/dist"}
 go_bin=$(command -v go) || fail 'Go 1.20.x must be installed and on PATH.'
@@ -109,7 +113,9 @@ for i in "${!targets[@]}"; do
         CC="\"${compilers[$i]}\"" \
         "$go_bin" build -mod=readonly -trimpath -buildvcs=false \
         -ldflags "$ldflags" -o "$target_dir/$binary_name" .
-    (cd -- "$target_dir" && zip -q "$stage_dir/$archive_name" "$binary_name")
+    cp -- "$script_dir/LICENSE" "$script_dir/THIRD_PARTY_NOTICES.txt" "$target_dir/"
+    (cd -- "$target_dir" && zip -q "$stage_dir/$archive_name" \
+        "$binary_name" LICENSE THIRD_PARTY_NOTICES.txt)
     archives+=("$archive_name")
 done
 
