@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            cc: gcc
+          - os: windows-2022
+            cc: gcc
+          - os: macos-15
+            cc: clang
+    env:
+      CGO_ENABLED: '1'
+      CC: ${{ matrix.cc }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Show toolchain
+        run: |
+          go version
+          go env GOOS GOARCH CGO_ENABLED CC
+          ${{ matrix.cc }} --version
+
+      - name: Build
+        run: go build -mod=readonly -v ./...
+
+      - name: Run tests with race detection
+        run: go test -mod=readonly -race -count=1 ./...
