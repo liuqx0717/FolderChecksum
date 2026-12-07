@@ -334,59 +334,63 @@ go build
 # FolderChecksum should appear.
 ```
 
-## Cross-compile for amd64/arm64 darwin/linux/windows
+## Cross-compile all six releases on an Apple Silicon Mac
 
-SQLite requires CGO, so install the required C compilers first. The `CC_*`
-environment variables below are optional overrides: leave them unset to use
-the default compiler names from `PATH`, or set them to executable names or
-paths to select different compilers. On non-macOS hosts, `CC_DARWIN_AMD64`
-and `CC_DARWIN_ARM64` must be set to compilers with an Apple SDK.
+SQLite requires CGO, so each target needs a C compiler. Install Go 1.20.x
+on `PATH`, Xcode Command Line Tools, CMake, GNU Make, Python 3, Git, `curl`,
+`tar`, and `zip`. Keep Go 1.20 for Windows 7 support.
 
-```
-  Target          Override variable       Default compiler
-  darwin/amd64    CC_DARWIN_AMD64          clang (macOS host only)
-  darwin/arm64    CC_DARWIN_ARM64          clang (macOS host only)
-  linux/amd64     CC_LINUX_AMD64           x86_64-linux-musl-gcc
-  linux/arm64     CC_LINUX_ARM64           aarch64-linux-musl-gcc
-  windows/amd64   CC_WINDOWS_AMD64         x86_64-w64-mingw32-gcc
-  windows/arm64   CC_WINDOWS_ARM64         aarch64-w64-mingw32-clang
-```
-
-Example to run `build-release-all.sh` on macOS (Apple Silicon), using Go 1.20
-and extracted cross-compilers in `~/bin/toolchains/`:
+Prepare the cross-compilers once with
+[`fetch-mac-arm64-toolchains.sh`](fetch-mac-arm64-toolchains.sh), then build:
 
 ```sh
 cd /path/to/FolderChecksum
-
-toolchains_dir="$HOME/bin/toolchains"
-
-GO_BIN="/path/to/go1.20/bin/go" \
-CC_LINUX_AMD64="$toolchains_dir/x86_64-unknown-linux-musl/bin/x86_64-linux-musl-gcc" \
-CC_LINUX_ARM64="$toolchains_dir/aarch64-unknown-linux-musl/bin/aarch64-linux-musl-gcc" \
-CC_WINDOWS_AMD64="$toolchains_dir/llvm-mingw-msvcrt/bin/x86_64-w64-mingw32-clang" \
-CC_WINDOWS_ARM64="$toolchains_dir/llvm-mingw-20260922-ucrt-macos-universal/bin/aarch64-w64-mingw32-clang" \
-./build-release-all.sh
+# Select your Go 1.20 environment first (e.g. source ~/go-1.20).
+./fetch-mac-arm64-toolchains.sh "$HOME/bin/toolchains"
+./mac-arm64-build-release-all.sh "$HOME/bin/toolchains"
 ```
 
-The script creates six ZIP files in `dist/`, named
-`FolderChecksum-{mac,linux,windows}-{amd64,arm64}.zip`.
+The fetch script downloads the Linux musl toolchains and LLVM-MinGW, then
+rebuilds the Windows amd64 runtimes for MSVCRT and Windows 7. It creates
+the supplied toolchain directory if needed, but the extracted toolchain
+and source directories must not already exist. Downloads, extracted files,
+and rebuild sources are retained there. Reuse the prepared toolchains for
+later builds; skip the fetch step if they are already available.
 
-### Details about the cross-compilers on macOS (Apple Silicon)
+[`mac-arm64-build-release-all.sh`](mac-arm64-build-release-all.sh) requires
+`TOOLCHAIN_DIR` and accepts an optional `OUTPUT_DIR`, which defaults to
+`dist/` beside the script:
 
-The macOS targets above use the native Apple Clang from Xcode Command Line
-Tools, so `CC_DARWIN_AMD64` and `CC_DARWIN_ARM64` are not set.
+```sh
+./mac-arm64-build-release-all.sh "$HOME/bin/toolchains" /path/to/releases
+```
 
-The Linux targets above use the Apple Silicon musl toolchains from
-[macOS cross-toolchains v15.2.0](https://github.com/messense/homebrew-macos-cross-toolchains/releases/tag/v15.2.0).
+The build script uses Go from `PATH` and fixed compiler paths. Paths below
+are relative to `TOOLCHAIN_DIR`, except for Apple Clang. The compiler and SDK
+for macOS targets are selected using `xcrun`:
 
-The Windows arm64 target above uses the macOS universal package from
+| Target | Compiler |
+| --- | --- |
+| macOS amd64 / arm64 | Apple Clang from Xcode Command Line Tools |
+| Linux amd64 | `x86_64-unknown-linux-musl/bin/x86_64-linux-musl-gcc` |
+| Linux arm64 | `aarch64-unknown-linux-musl/bin/aarch64-linux-musl-gcc` |
+| Windows amd64 | `llvm-mingw-msvcrt/bin/x86_64-w64-mingw32-clang` |
+| Windows arm64 | `llvm-mingw-20260922-ucrt-macos-universal/bin/aarch64-w64-mingw32-clang` |
+
+The Linux targets use the Apple Silicon musl toolchains from
+[macOS cross-toolchains v15.2.0](https://github.com/messense/homebrew-macos-cross-toolchains/releases/tag/v15.2.0)
+and link statically. Windows arm64 uses the macOS universal UCRT package from
 [LLVM-MinGW 20260922](https://github.com/mstorsjo/llvm-mingw/releases/tag/20260922).
+Windows amd64 uses `llvm-mingw-msvcrt`, a separate copy whose x86_64 runtimes
+are rebuilt against MSVCRT with a Windows 7 API baseline. Its executable
+uses Windows' built-in `msvcrt.dll` and does not require a UCRT installation.
+Windows compiler runtimes are linked statically.
 
-The Windows amd64 target uses `llvm-mingw-msvcrt` -- a separate copy
-of LLVM-MinGW with its Windows amd64 C runtime rebuilt for MSVCRT and
-Windows 7. The amd64 executable uses Windows' built-in `msvcrt.dll`,
-so it does not require a UCRT installation. Keep Go 1.20 for Windows 7
-support.
+The script creates six ZIP files named
+`FolderChecksum-{mac,linux,windows}-{amd64,arm64}.zip`. Each contains one
+binary at its root: `FolderChecksum` on macOS/Linux or `FolderChecksum.exe`
+on Windows. Existing release ZIPs are replaced after all six builds and ZIP
+operations succeed. Temporary build files are removed when the script exits.
 
 ## Run all unit tests
 
