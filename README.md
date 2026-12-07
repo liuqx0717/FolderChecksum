@@ -1,3 +1,5 @@
+[![CI](https://github.com/liuqx0717/FolderChecksum/actions/workflows/ci.yml/badge.svg)](https://github.com/liuqx0717/FolderChecksum/actions/workflows/ci.yml)
+
 # Overview
 
 This tool saves the current information of a folder to a database file.
