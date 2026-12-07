@@ -433,17 +433,17 @@ go test .
 
 ## Continuous integration
 
-[GitHub Actions](.github/workflows/ci.yml) builds and tests natively on Linux
-(`ubuntu-24.04`), Windows (`windows-2022`), and macOS (`macos-15`) for pushes
-and pull requests. The workflow can also be run manually from the Actions tab.
-It selects Go 1.20 from `go.mod`, enables CGO with each runner's native C
-compiler, and runs:
+[GitHub Actions](.github/workflows/ci.yml) builds and tests natively on Linux,
+Windows, and macOS for pushes and pull requests. It selects Go 1.20 from
+`go.mod`, enables CGO with each runner's native C compiler, and runs:
 
 ```sh
 go build -mod=readonly -v ./...
 go test -mod=readonly -race -count=1 ./...
 ```
 
+The latest runner labels intentionally follow GitHub's platform upgrades to
+catch compatibility issues on newer systems while continuing to use Go 1.20.
 These native checks cover platform-specific filesystem and SQLite behavior.
 
 # License
