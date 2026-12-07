@@ -144,6 +144,34 @@ to determine the result:
 `-sizeonly` skips all checksum calculation, with or without `-update`,
 and only compares file sizes.
 
+Each file is protected only while its checksum is being calculated, and is
+released immediately after the read and validation finish. Files already
+scanned can change while the rest of the scan continues; those changes are
+left for the next scan. This is not a snapshot of the entire folder. When
+saving a checksum, the tool uses the size from the same protected read, so
+it's correct even if the file changed between directory traversal and opening
+it.
+
+- On Windows, the file is opened with
+  [read sharing only](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew),
+  preventing conflicting write/delete opens (including rename) until it is
+  closed. An existing writable handle prevents the checksum read from starting.
+- On macOS and Linux, the tool takes a shared, nonblocking `flock` lock.
+  These locks are advisory: writers must honor the same locking protocol.
+  To catch ordinary writes that bypass the lock, the tool also compares file
+  size, modification time, and change time before and after reading, and
+  checks the number of bytes read. These checks cannot guarantee consistency
+  against every uncooperative writer or on filesystems with limited timestamp
+  precision. Use a filesystem snapshot or pause writers when that guarantee
+  is required.
+
+If protection cannot be acquired, reading fails, or a change is detected
+during the read, the scan exits with an error and its database updates are
+not committed. Retry after the writer finishes. Files whose contents do not
+need to be read, including all files under `-sizeonly`, are not locked.
+Timestamps are used only to validate a checksum read, not to report changes
+between scans.
+
 Hashing uses Go's standard library. The table below describes normal
 Go 1.20 builds for the six supported release targets:
 

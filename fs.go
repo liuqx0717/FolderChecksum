@@ -133,6 +133,16 @@ func mustWalkDir(rootDir string, prefix string, followLinks bool,
 
 // Return the hexadecimal checksum and number of bytes read.
 func mustCalcFileChecksum(filePath string, algorithm checksumAlgorithm) (string, int64) {
+	checksum, n, err := calcFileChecksum(filePath, algorithm)
+	if err != nil {
+		logFatal("Failed to compute %s for '%s': %s", algorithm, filePath, err)
+	}
+	return checksum, n
+}
+
+// Hold protection only while reading this file. The returned size belongs to
+// the same read as the checksum, rather than an earlier directory traversal.
+func calcFileChecksum(filePath string, algorithm checksumAlgorithm) (string, int64, error) {
 	var digest hash.Hash
 	switch algorithm {
 	case checksumMD5:
@@ -140,18 +150,49 @@ func mustCalcFileChecksum(filePath string, algorithm checksumAlgorithm) (string,
 	case checksumSHA1:
 		digest = sha1.New()
 	default:
-		logFatal("Unknown checksum algorithm: %s", algorithm)
+		return "", 0, fmt.Errorf("unknown checksum algorithm: %s", algorithm)
 	}
 
-	file, err := os.Open(filePath)
+	file, err := openChecksumFile(filePath)
 	if err != nil {
-		logFatal("Failed to open '%s': %s", filePath, err.Error())
+		return "", 0, fmt.Errorf("open protected file: %w", err)
 	}
 	defer file.Close()
 
-	n, err := io.Copy(digest, file)
+	return calcOpenFileChecksum(file, digest)
+}
+
+// file must already be protected by openChecksumFile. Unix locks are advisory,
+// so also reject observed changes by writers that do not participate in locking.
+// Inspect the open handle, not the path: the path may be replaced after opening.
+func calcOpenFileChecksum(file *os.File, digest hash.Hash) (string, int64, error) {
+	before, err := file.Stat()
 	if err != nil {
-		logFatal("Failed to compute %s for '%s': %s", algorithm, filePath, err.Error())
+		return "", 0, fmt.Errorf("stat before reading: %w", err)
 	}
-	return fmt.Sprintf("%x", digest.Sum(nil)), n
+	if !before.Mode().IsRegular() {
+		return "", 0, fmt.Errorf("not a regular file")
+	}
+
+	// Bound the read so a writer ignoring the lock cannot keep us chasing a
+	// growing file. The final stat rejects any observed append or truncation.
+	n, err := io.Copy(digest, io.LimitReader(file, before.Size()))
+	if err != nil {
+		return "", 0, fmt.Errorf("read file: %w", err)
+	}
+	// Confirm EOF without following unbounded growth. Some virtual files report
+	// a size of zero despite having readable contents; do not save an empty hash.
+	var tail [1]byte
+	extra, tailErr := file.Read(tail[:])
+	if tailErr != nil && tailErr != io.EOF {
+		return "", 0, fmt.Errorf("read file: %w", tailErr)
+	}
+	after, err := file.Stat()
+	if err != nil {
+		return "", 0, fmt.Errorf("stat after reading: %w", err)
+	}
+	if n != before.Size() || extra != 0 || tailErr != io.EOF || checksumFileChanged(before, after) {
+		return "", 0, fmt.Errorf("file changed while calculating checksum; retry the scan")
+	}
+	return fmt.Sprintf("%x", digest.Sum(nil)), n, nil
 }

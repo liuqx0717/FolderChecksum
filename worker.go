@@ -54,17 +54,6 @@ func outputUnchangedFile(cfg *config, relPath string) {
 	stats.numFilesUnchanged.Add(1)
 }
 
-func mustCalcChecksum(path string, size int64, sizeOnly bool, algorithm checksumAlgorithm) string {
-	if sizeOnly {
-		return ""
-	}
-	checksum, n := mustCalcFileChecksum(path, algorithm)
-	if n != size {
-		logFatal("Failed to checksum '%s': size=%d, n=%d", path, size, n)
-	}
-	return checksum
-}
-
 func shouldExcludePath(cfg *config, relPath string) bool {
 	return cfg.excludeRe.MatchString(relPath) &&
 		!cfg.includeRe.MatchString(relPath)
@@ -91,22 +80,28 @@ func fileCheckWorker(id int, cfg *config, wg *sync.WaitGroup,
 
 		logDebug("(worker %d) checking %s: %+v", id, msg.relPath, infoInDb)
 
+		// With -update, save the size from the protected read alongside its
+		// checksum. Without -update, retain the shortcut for new files and
+		// files whose traversal size already proves they have changed.
+		if !cfg.sizeOnly && (cfg.update ||
+			infoInDb != nil && infoInDb.(fileInfo).size == msg.size) {
+			info.checksum, info.size = mustCalcFileChecksum(path, cfg.checksum)
+		}
+
 		if infoInDb == nil {
 			// Db doesn't have this file.
 			outputNewFile(cfg, msg.relPath)
 			if cfg.update {
-				info.checksum = mustCalcChecksum(path, msg.size, cfg.sizeOnly, cfg.checksum)
 				// Insert the file into db.
 				cOut <- dbUpdateMsg{"I", info}
 			}
 			continue
 		}
 
-		if infoInDb.(fileInfo).size != msg.size {
+		if infoInDb.(fileInfo).size != info.size {
 			// Db has this file, but size is different.
 			outputChangedFile(cfg, msg.relPath)
 			if cfg.update {
-				info.checksum = mustCalcChecksum(path, msg.size, cfg.sizeOnly, cfg.checksum)
 				// Update the file in db.
 				cOut <- dbUpdateMsg{"U", info}
 			} else {
@@ -133,7 +128,6 @@ func fileCheckWorker(id int, cfg *config, wg *sync.WaitGroup,
 		}
 
 		// Compare the checksum.
-		info.checksum = mustCalcChecksum(path, msg.size, cfg.sizeOnly, cfg.checksum)
 		if !dbHasChecksum {
 			logWarning("Db only has size info for '%s' but -sizeonly is "+
 				"not used.", msg.relPath)
